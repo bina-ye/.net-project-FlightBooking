@@ -27,4 +27,7 @@ public class FlightResponse
     public string AircraftType { get; set; } = string.Empty;
 
     public int AvailableSeatsCount { get; set; }
+
+    /// <summary>שמות התגיות של הטיסה — "ישירה", "כבודה כלולה" וכו'.</summary>
+    public List<string> Tags { get; set; } = new();
 }

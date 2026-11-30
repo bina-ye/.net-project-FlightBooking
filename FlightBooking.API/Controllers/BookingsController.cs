@@ -99,7 +99,9 @@ public class BookingsController : ControllerBase
         };
     }
 
-    /// <summary>כל ההזמנות של כל הלקוחות — מנהל בלבד.</summary>
+    /// <summary>כל ההזמנות של כל הלקוחות — מנהל בלבד. ניתן לסנן לפי מיל וקוד הזמנה.</summary>
+    /// <param name="email">סינון אופציונלי — חלק ממיל הלקוח.</param>
+    /// <param name="bookingCode">סינון אופציונלי — קוד הזמנה מדויק.</param>
     [HttpGet("all")]
     [ProducesResponseType(typeof(PagedResult<BookingSummaryResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -107,6 +109,8 @@ public class BookingsController : ControllerBase
     public async Task<IActionResult> GetAllBookings(
         [FromQuery] int pageNumber = 1,
         [FromQuery] int pageSize = 10,
+        [FromQuery] string? email = null,
+        [FromQuery] string? bookingCode = null,
         CancellationToken ct = default)
     {
         var userId = GetUserId();
@@ -114,7 +118,7 @@ public class BookingsController : ControllerBase
             return Unauthorized(new { message = "טוקן לא תקין." });
 
         var result = await _bookings.GetAllBookingsAsync(
-            User.IsInRole("Admin"), pageNumber, pageSize, ct);
+            User.IsInRole("Admin"), pageNumber, pageSize, email, bookingCode, ct);
 
         return result.Status switch
         {

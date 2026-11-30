@@ -23,10 +23,14 @@ public interface IBookingService
         CancellationToken ct = default);
 
     /// <summary>כל ההזמנות של כל הלקוחות — מנהל בלבד.</summary>
+    /// <param name="email">סינון חלקי לפי מיל הלקוח. null/ריק = ללא סינון.</param>
+    /// <param name="bookingCode">סינון לפי קוד הזמנה. null/ריק = ללא סינון.</param>
     Task<Result<PagedResult<BookingSummaryResponse>>> GetAllBookingsAsync(
         bool isAdmin,
         int pageNumber,
         int pageSize,
+        string? email = null,
+        string? bookingCode = null,
         CancellationToken ct = default);
     Task<Result<BookingResponse>> CancelAsync(
     int bookingId,

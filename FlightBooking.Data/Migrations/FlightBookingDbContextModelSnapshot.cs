@@ -17,7 +17,7 @@ namespace FlightBooking.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.22")
+                .HasAnnotation("ProductVersion", "9.0.23")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -281,6 +281,42 @@ namespace FlightBooking.Data.Migrations
                     b.ToTable("Seats", (string)null);
                 });
 
+            modelBuilder.Entity("FlightBooking.Core.Entities.Tag", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("Tags", (string)null);
+                });
+
+            modelBuilder.Entity("FlightTag", b =>
+                {
+                    b.Property<int>("FlightsId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TagsId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("FlightsId", "TagsId");
+
+                    b.HasIndex("TagsId");
+
+                    b.ToTable("FlightTags", (string)null);
+                });
+
             modelBuilder.Entity("FlightBooking.Core.Entities.Booking", b =>
                 {
                     b.HasOne("FlightBooking.Core.Entities.AppUser", "User")
@@ -346,6 +382,21 @@ namespace FlightBooking.Data.Migrations
                     b.Navigation("Booking");
 
                     b.Navigation("Flight");
+                });
+
+            modelBuilder.Entity("FlightTag", b =>
+                {
+                    b.HasOne("FlightBooking.Core.Entities.Flight", null)
+                        .WithMany()
+                        .HasForeignKey("FlightsId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FlightBooking.Core.Entities.Tag", null)
+                        .WithMany()
+                        .HasForeignKey("TagsId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("FlightBooking.Core.Entities.AppUser", b =>

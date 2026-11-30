@@ -32,6 +32,9 @@ namespace FlightBooking.Core.Entities
         public ICollection<Seat> Seats { get; set; } = new List<Seat>();
 
         public ICollection<BookingFlight> BookingFlights { get; set; } = new List<BookingFlight>();
+
+        // many-to-many: לטיסה כמה תגיות, ותגית נמצאת על כמה טיסות
+        public ICollection<Tag> Tags { get; set; } = new List<Tag>();
     }
 
 }

@@ -21,7 +21,8 @@ public class MockPaymentService : IPaymentService
     {
         // סליקה מדומה: כרטיס שמסתיים ב-0000 נדחה, כל השאר מאושרים.
         // לא נרשמים ללוג מספר הכרטיס, התוקף או ה-CVV.
-        if (cardNumber.EndsWith("0000"))
+        // הגנת null — למרות ה-[Required] על ה-DTO, לא מסתמכים על כך בלבד.
+        if (string.IsNullOrWhiteSpace(cardNumber) || cardNumber.EndsWith("0000"))
         {
             _logger.LogWarning(
                 "תשלום נדחה בסכום {Amount}. סיבת הדחייה: כרטיס מדומה שנדחה.",

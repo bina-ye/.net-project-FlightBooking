@@ -16,6 +16,7 @@ public class FlightBookingDbContext : DbContext
     public DbSet<Booking> Bookings => Set<Booking>();
     public DbSet<BookingFlight> BookingFlights => Set<BookingFlight>();
     public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<Tag> Tags => Set<Tag>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

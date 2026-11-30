@@ -21,7 +21,9 @@ public class MappingProfile : Profile
             .ForMember(d => d.DestinationCity,
                 o => o.MapFrom(s => s.DestinationAirport.City))
             .ForMember(d => d.AvailableSeatsCount,
-                o => o.MapFrom(s => s.Seats.Count(x => x.Status == SeatStatus.Available)));
+                o => o.MapFrom(s => s.Seats.Count(x => x.Status == SeatStatus.Available)))
+            .ForMember(d => d.Tags,
+                o => o.MapFrom(s => s.Tags.Select(t => t.Name).ToList()));
 
         // Seat → SeatResponse (IsAvailable מחושב ב-Service, כי תלוי בזמן)
         CreateMap<Seat, SeatResponse>()

@@ -153,6 +153,11 @@ public class BookingServiceTests
         Assert.Equal(SeatStatus.Booked, seat.Status);
 
         _bookings.Verify(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+
+        // הזרימה התקינה: תפיסה, חיוב, ורק בסוף commit — בלי rollback.
+        _bookings.Verify(r => r.BeginTransactionAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _bookings.Verify(r => r.CommitTransactionAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _bookings.Verify(r => r.RollbackTransactionAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -254,17 +259,12 @@ public class BookingServiceTests
         Assert.Equal(ResultStatus.BadRequest, result.Status);
         Assert.Contains("נדחה", result.ErrorMessage);
 
-        // שמירה ראשונה — תפיסה; שמירה שנייה — שחרור אחרי כשל חיוב
-        _bookings.Verify(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
-
-        // המושב חזר לבריכה
-        Assert.Equal(SeatStatus.Available, seat.Status);
-        Assert.Null(seat.BookedAt);
-
-        // ההזמנה בוטלה
-        _bookings.Verify(r => r.AddAsync(
-            It.Is<Booking>(b => b.Status == BookingStatus.Cancelled),
-            It.IsAny<CancellationToken>()), Times.Once);
+        // תפיסת המושבים נשמרה פעם אחת, ואחר כך בוטלה בטרנזקציה (rollback).
+        // אין יותר שמירה שנייה ידנית שמשחררת מושבים — הטרנזקציה עושה זאת.
+        _bookings.Verify(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _bookings.Verify(r => r.BeginTransactionAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _bookings.Verify(r => r.RollbackTransactionAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _bookings.Verify(r => r.CommitTransactionAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -685,5 +685,9 @@ public class BookingServiceTests
         // העיקר: לא הגענו לחיוב בכלל
         _payments.Verify(p => p.ChargeAsync(It.IsAny<decimal>(), It.IsAny<string>(),
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        // התנגשות תפיסה → rollback, בלי commit.
+        _bookings.Verify(r => r.RollbackTransactionAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _bookings.Verify(r => r.CommitTransactionAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 }

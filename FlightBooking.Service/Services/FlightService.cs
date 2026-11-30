@@ -14,6 +14,9 @@ public class FlightService : IFlightService
 {
     private const int MaxPageSize = 50;
 
+    /// <summary>מספר תוצאות מקסימלי בהשלמה האוטומטית של שדות תעופה.</summary>
+    private const int MaxAirportResults = 50;
+
     private readonly IFlightRepository _flights;
     private readonly ILogger<FlightService> _logger;
     private readonly IMapper _mapper;
@@ -51,6 +54,15 @@ public class FlightService : IFlightService
         var origin = NormalizeCode(request.OriginCode);
         var destination = NormalizeCode(request.DestinationCode);
 
+        // ניקוי שמות התגיות: רווחים מיותרים, ריקים, וכפילויות.
+        // שמות התגיות נשמרים בעברית — אין המרת רישיות.
+        var tags = request.Tags?
+            .Select(t => t?.Trim())
+            .Where(t => !string.IsNullOrEmpty(t))
+            .Distinct()
+            .Select(t => t!)
+            .ToList();
+
         if (request.FromDate.HasValue && request.ToDate.HasValue
             && request.ToDate.Value < request.FromDate.Value)
         {
@@ -73,7 +85,8 @@ public class FlightService : IFlightService
                 OriginCode = origin,
                 DestinationCode = destination,
                 FromDate = request.FromDate,
-                ToDate = request.ToDate
+                ToDate = request.ToDate,
+                Tags = tags
             },
             ct);
 
@@ -162,6 +175,46 @@ public class FlightService : IFlightService
         return Result<IReadOnlyList<SeatResponse>>.Ok(response);
     }
 
+    // ── שדות תעופה (השלמה אוטומטית) ──────────────────────────────────────
+
+    public async Task<Result<IReadOnlyList<AirportResponse>>> SearchAirportsAsync(
+        string? search, int limit = 20, CancellationToken ct = default)
+    {
+        // מגן מפני limit חריג; 0 או שלילי → ברירת מחדל
+        if (limit <= 0) limit = 20;
+        limit = Math.Min(limit, MaxAirportResults);
+
+        var airports = await _flights.SearchAirportsAsync(search, limit, ct);
+
+        var response = airports
+            .Select(a => new AirportResponse
+            {
+                Code = a.Code,
+                City = a.City,
+                Country = a.Country,
+                Name = a.Name,
+                // תצוגה נוחה: "לונדון — סטנסטד (STN)"
+                DisplayLabel = $"{a.City} — {a.Name} ({a.Code})"
+            })
+            .ToList();
+
+        return Result<IReadOnlyList<AirportResponse>>.Ok(response);
+    }
+
+    // ── תגיות ────────────────────────────────────────────────────────────
+
+    public async Task<Result<IReadOnlyList<TagResponse>>> GetTagsAsync(
+        CancellationToken ct = default)
+    {
+        var tags = await _flights.GetAllTagsAsync(ct);
+
+        var response = tags
+            .Select(t => new TagResponse { Id = t.Id, Name = t.Name })
+            .ToList();
+
+        return Result<IReadOnlyList<TagResponse>>.Ok(response);
+    }
+
     // ── יצירה ────────────────────────────────────────────────────────────
 
     public async Task<Result<FlightResponse>> CreateAsync(
@@ -204,6 +257,21 @@ public class FlightService : IFlightService
             return Result<FlightResponse>.Conflict($"מספר הטיסה {flightNumber} כבר קיים.");
         }
 
+        // ולידציה עסקית: כל התגיות שנשלחו חייבות להתקיים
+        var tags = new List<Tag>();
+        if (request.TagIds.Count > 0)
+        {
+            tags = await _flights.GetTagsByIdsAsync(request.TagIds, ct);
+
+            if (tags.Count != request.TagIds.Distinct().Count())
+            {
+                var found = tags.Select(t => t.Id).ToHashSet();
+                var missing = request.TagIds.Distinct().Where(id => !found.Contains(id));
+                return Result<FlightResponse>.BadRequest(
+                    $"תגיות לא נמצאו: {string.Join(", ", missing)}.");
+            }
+        }
+
         var flight = new Flight
         {
             FlightNumber = flightNumber,
@@ -217,6 +285,9 @@ public class FlightService : IFlightService
             Price = request.Price,
             AircraftType = request.AircraftType.Trim()
         };
+
+        foreach (var tag in tags)
+            flight.Tags.Add(tag);
 
         flight.Seats = SeatFactory.CreateForFlight(flight);
 

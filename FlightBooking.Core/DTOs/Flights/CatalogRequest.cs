@@ -20,5 +20,11 @@ public class FlightCatalogRequest
     public DateOnly? FromDate { get; set; }
     public DateOnly? ToDate { get; set; }
 
+    /// <summary>
+    /// סינון לפי שמות תגיות. הטיסה חייבת להכיל את כולן (AND).
+    /// ריק או null = ללא סינון תגיות.
+    /// </summary>
+    public List<string>? Tags { get; set; }
+
     public bool IncludePast { get; set; } = false;
 }

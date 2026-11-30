@@ -25,4 +25,17 @@ public interface IFlightService
     Task<Result<IReadOnlyList<SeatResponse>>> GetSeatsAsync(
         int flightId,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// חיפוש שדות תעופה להשלמה אוטומטית — לפי קוד IATA, שם הנמל, או העיר.
+    /// </summary>
+    Task<Result<IReadOnlyList<AirportResponse>>> SearchAirportsAsync(
+        string? search,
+        int limit = 20,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// כל התגיות במערכת — משמש למילוי בורר התגיות בטופס יצירת טיסה.
+    /// </summary>
+    Task<Result<IReadOnlyList<TagResponse>>> GetTagsAsync(CancellationToken ct = default);
 }

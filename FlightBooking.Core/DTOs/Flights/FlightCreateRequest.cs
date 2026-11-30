@@ -20,4 +20,7 @@ public class FlightCreateRequest
 
     [Required, StringLength(10)] public string Gate { get; set; } = string.Empty;
     [Required, StringLength(50)] public string AircraftType { get; set; } = string.Empty;
+
+    /// <summary>מזהי תגיות לשיוך לטיסה. אופציונלי — טיסה בלי תגיות מותרת.</summary>
+    public List<int> TagIds { get; set; } = new();
 }

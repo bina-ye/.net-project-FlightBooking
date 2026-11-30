@@ -119,4 +119,54 @@ public class FlightsController : ControllerBase
             _ => BadRequest(new { message = result.ErrorMessage })
         };
     }
+
+    /// <summary>חיפוש שדות תעופה להשלמה אוטומטית — ציבורי, לפי קוד/שם/עיר.</summary>
+    [HttpGet("airports")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(IReadOnlyList<AirportResponse>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> SearchAirports(
+        [FromQuery] string? search = null,
+        [FromQuery] int limit = 20,
+        CancellationToken ct = default)
+    {
+        var result = await _flights.SearchAirportsAsync(search, limit, ct);
+
+        return result.Status switch
+        {
+            ResultStatus.Ok => Ok(result.Value),
+            _ => BadRequest(new { message = result.ErrorMessage })
+        };
+    }
+
+    /// <summary>כל התגיות במערכת — ציבורי, לסינון בדף "כל הטיסות".</summary>
+    [HttpGet("tags/public")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(IReadOnlyList<TagResponse>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetPublicTags(CancellationToken ct)
+    {
+        var result = await _flights.GetTagsAsync(ct);
+
+        return result.Status switch
+        {
+            ResultStatus.Ok => Ok(result.Value),
+            _ => BadRequest(new { message = result.ErrorMessage })
+        };
+    }
+
+    /// <summary>כל התגיות במערכת — למילוי בורר התגיות בטופס יצירת טיסה (מנהל).</summary>
+    [HttpGet("tags")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(IReadOnlyList<TagResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetTags(CancellationToken ct)
+    {
+        var result = await _flights.GetTagsAsync(ct);
+
+        return result.Status switch
+        {
+            ResultStatus.Ok => Ok(result.Value),
+            _ => BadRequest(new { message = result.ErrorMessage })
+        };
+    }
 }

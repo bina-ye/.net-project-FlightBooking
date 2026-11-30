@@ -43,5 +43,11 @@ public class FlightConfiguration : IEntityTypeConfiguration<Flight>
             .WithMany()
             .HasForeignKey(f => f.DestinationAirportId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        // many-to-many קלאסי: EF יוצר טבלת צומת FlightTags
+        // עם מפתח מורכב (FlightId, TagId).
+        builder.HasMany(f => f.Tags)
+            .WithMany(t => t.Flights)
+            .UsingEntity(j => j.ToTable("FlightTags"));
     }
 }

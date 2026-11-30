@@ -13,6 +13,12 @@ public class BookingService : IBookingService
 {
     private const int MaxPageSize = 50;
 
+    /// <summary>אורך מקסימלי לשדה חיפוש — מגן מפני קלט ארוך במיוחד.</summary>
+    private const int MaxFilterLength = 120;
+
+    /// <summary>אורך קוד הזמנה (6 תווים) — מגן מפני קלט חריג.</summary>
+    private const int MaxReferenceLength = 12;
+
     private readonly IBookingRepository _bookings;
     private readonly IFlightRepository _flights;
     private readonly IPaymentService _payments;
@@ -98,14 +104,21 @@ public class BookingService : IBookingService
 
         await _bookings.AddAsync(booking, ct);
 
-        // ===== 3. השמירה — כאן מכריע ה-xmin מי המנצח =====
-        // מי שמגיע לכאן שני — לא ממשיך הלאה, ולכן לא מחויב.
+        // ===== 3. תפיסת המושבים והתשלום — ביחידה אטומית אחת =====
+        // הטרנזקציה עוטפת את תפיסת המושבים, החיוב ואישור ההזמנה.
+        // אם החיוב נכשל — ה-rollback מבטל את תפיסת המושבים בעצמו,
+        // ואין צורך בקוד פיצוי ידני שעלול להיכשל בעצמו.
+        await _bookings.BeginTransactionAsync(ct);
+
         try
         {
+            // שמירת תפיסת המושבים — כאן מכריע ה-xmin מי המנצח
             await _bookings.SaveChangesAsync(ct);
         }
         catch (DbUpdateConcurrencyException ex)
         {
+            await _bookings.RollbackTransactionAsync(ct);
+
             _logger.LogWarning(ex,
                 "התנגשות על מושבים בטיסה {FlightId}. משתמש {UserId} לא קיבל את המושבים.",
                 flight.Id, userId);
@@ -114,7 +127,7 @@ public class BookingService : IBookingService
                 "המושב נתפס על ידי משתמש אחר. נסי שוב.");
         }
 
-        // ===== 4. תשלום — רק למי שתפס את המושבים בפועל =====
+        // ===== 4. תשלום — בתוך אותה טרנזקציה =====
         var payment = await _payments.ChargeAsync(
             totalAmount,
             request.Payment.CardNumber,
@@ -124,36 +137,20 @@ public class BookingService : IBookingService
 
         if (!payment.IsSuccess)
         {
-            // התשלום נכשל אחרי שהמושב נתפס — משחררים אותו חזרה לבריכה
-            foreach (var seat in seats)
-            {
-                seat.Status = SeatStatus.Available;
-                seat.BookedAt = null;
-                seat.BookingId = null;
-            }
-
-            booking.Status = BookingStatus.Cancelled;
-            booking.CancelledAt = DateTime.UtcNow;
-
-            try
-            {
-                await _bookings.SaveChangesAsync(ct);
-            }
-            catch (DbUpdateConcurrencyException ex)
-            {
-                // לא קריטי: המושב יישאר תפוס, אבל הכסף לא נלקח
-                _logger.LogError(ex,
-                    "כשל בשחרור מושבים לאחר תשלום כושל. הזמנה {BookingReference}.",
-                    booking.BookingReference);
-            }
+            // התשלום נכשל — מבטלים את הטרנזקציה כולה.
+            // תפיסת המושבים מתבטלת אוטומטית, והמושבים חוזרים להיות פנויים.
+            await _bookings.RollbackTransactionAsync(ct);
 
             _logger.LogWarning(
-                "תשלום נכשל עבור משתמש {UserId}. הזמנה {BookingReference} בוטלה והמושבים שוחררו.",
-                userId, booking.BookingReference);
+                "תשלום נכשל עבור משתמש {UserId}. ההזמנה בוטלה והמושבים שוחררו.",
+                userId);
 
             return Result<BookingResponse>.BadRequest(
                 payment.ErrorMessage ?? "התשלום נכשל.");
         }
+
+        // הכול הצליח — מאשרים את הטרנזקציה. רק כאן התפיסה וההזמנה נכנסות סופית.
+        await _bookings.CommitTransactionAsync(ct);
 
         _logger.LogInformation(
             "הזמנה {BookingReference} נוצרה עבור משתמש {UserId} בסכום {Amount}. עסקה {TransactionId}.",
@@ -204,7 +201,12 @@ public class BookingService : IBookingService
     }
 
     public async Task<Result<PagedResult<BookingSummaryResponse>>> GetAllBookingsAsync(
-        bool isAdmin, int pageNumber, int pageSize, CancellationToken ct = default)
+        bool isAdmin,
+        int pageNumber,
+        int pageSize,
+        string? email = null,
+        string? bookingCode = null,
+        CancellationToken ct = default)
     {
         // הרשאה נבדקת בשרת — לא בצד הלקוח
         if (!isAdmin)
@@ -214,7 +216,15 @@ public class BookingService : IBookingService
         pageNumber = Math.Max(1, pageNumber);
         pageSize = Math.Clamp(pageSize, 1, MaxPageSize);
 
-        var (items, totalCount) = await _bookings.GetAllAsync(pageNumber, pageSize, ct);
+        // ניקוי קלט — שדות ריקים/רווחים בלבד לא מפעילים סינון
+        var emailFilter = Normalize(email, MaxFilterLength);
+        var codeFilter = Normalize(bookingCode, MaxReferenceLength);
+
+        if (emailFilter is null && codeFilter is null)
+            emailFilter = codeFilter = null; // אין סינון — מתנהג כמו קודם
+
+        var (items, totalCount) = await _bookings.GetAllAsync(
+            pageNumber, pageSize, emailFilter, codeFilter, ct);
 
         var mapped = items.Select(b => new BookingSummaryResponse
         {
@@ -239,6 +249,19 @@ public class BookingService : IBookingService
 
         return Result<PagedResult<BookingSummaryResponse>>.Ok(
             new PagedResult<BookingSummaryResponse>(mapped, pageNumber, pageSize, totalCount));
+    }
+
+    /// <summary>
+    /// ניקוי ערך סינון: מחזיר null אם הערך ריק/רווחים בלבד,
+    /// אחרת מחזיר את הערך החתוך לאורך המקסימלי.
+    /// </summary>
+    private static string? Normalize(string? value, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+
+        var trimmed = value.Trim();
+        return trimmed.Length > maxLength ? trimmed[..maxLength] : trimmed;
     }
 
     private async Task<string> GenerateReferenceAsync(CancellationToken ct)

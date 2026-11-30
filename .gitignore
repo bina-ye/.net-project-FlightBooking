@@ -23,3 +23,9 @@ Thumbs.db
 *.local.json
 appsettings.*.local.json
 *.sql
+# גיבויים זמניים של קבצים (למשל DbSeeder) — לא נכנסים לריפו
+.backup-*/
+
+# סקריפטים זמניים ולוגים מקומיים — לא נכנסים לריפו
+_parse.*
+error.log

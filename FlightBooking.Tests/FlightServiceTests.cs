@@ -255,4 +255,116 @@ public class FlightServiceTests
         _flights.Verify(r => r.GetCatalogAsync(
             It.IsAny<FlightCatalogQuery>(), cts.Token), Times.Once);
     }
+
+    // ---------- תגיות (many-to-many) ----------
+
+    [Fact]
+    public async Task GetCatalogAsync_MapsTagNames()
+    {
+        // Arrange
+        var flight = BuildFlight();
+        flight.Tags.Add(new Tag { Id = 1, Name = "טיסה ישירה" });
+        flight.Tags.Add(new Tag { Id = 2, Name = "כבודה כלולה" });
+
+        _flights.Setup(r => r.GetCatalogAsync(It.IsAny<FlightCatalogQuery>(),
+                        It.IsAny<CancellationToken>()))
+                .ReturnsAsync(((IReadOnlyList<Flight>)new[] { flight }, 1));
+
+        var sut = CreateSut();
+
+        // Act
+        var result = await sut.GetCatalogAsync(1, 10);
+
+        // Assert
+        var tags = result.Value!.Items[0].Tags;
+        Assert.Equal(2, tags.Count);
+        Assert.Contains("טיסה ישירה", tags);
+        Assert.Contains("כבודה כלולה", tags);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithValidTagIds_AttachesTagsToFlight()
+    {
+        // Arrange
+        var origin = new Airport { Id = 1, Code = "TLV", City = "תל אביב", Name = "נתב\"ג" };
+        var destination = new Airport { Id = 2, Code = "JFK", City = "ניו יורק", Name = "קנדי" };
+        var direct = new Tag { Id = 1, Name = "טיסה ישירה" };
+
+        _flights.Setup(r => r.GetAirportByCodeAsync("TLV", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(origin);
+        _flights.Setup(r => r.GetAirportByCodeAsync("JFK", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(destination);
+        _flights.Setup(r => r.ExistsByNumberAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+        _flights.Setup(r => r.GetTagsByIdsAsync(It.IsAny<IEnumerable<int>>(),
+                        It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new List<Tag> { direct });
+        _flights.Setup(r => r.GetByIdAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Flight?)null);
+
+        Flight? captured = null;
+        _flights.Setup(r => r.AddAsync(It.IsAny<Flight>(), It.IsAny<CancellationToken>()))
+                .Callback<Flight, CancellationToken>((f, _) => captured = f)
+                .Returns(Task.CompletedTask);
+
+        var request = new FlightCreateRequest
+        {
+            FlightNumber = "LY777",
+            OriginCode = "TLV",
+            DestinationCode = "JFK",
+            DepartureTime = DateTime.UtcNow.AddDays(10),
+            ArrivalTime = DateTime.UtcNow.AddDays(10).AddHours(11),
+            Price = 1000m,
+            Gate = "B1",
+            AircraftType = "Boeing 787",
+            TagIds = new List<int> { 1 }
+        };
+
+        var sut = CreateSut();
+
+        // Act
+        var result = await sut.CreateAsync(request);
+
+        // Assert
+        Assert.Equal(ResultStatus.Created, result.Status);
+        Assert.NotNull(captured);
+        Assert.Single(captured!.Tags);
+        Assert.Equal("טיסה ישירה", captured.Tags.First().Name);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithUnknownTagId_ReturnsBadRequest()
+    {
+        // Arrange — המזהה 99 לא קיים בבסיס הנתונים
+        _flights.Setup(r => r.GetAirportByCodeAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Airport { Id = 1, Code = "TLV", City = "תל אביב", Name = "נתב\"ג" });
+        _flights.Setup(r => r.ExistsByNumberAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+        _flights.Setup(r => r.GetTagsByIdsAsync(It.IsAny<IEnumerable<int>>(),
+                        It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new List<Tag>());   // לא נמצאה אף תגית
+
+        var request = new FlightCreateRequest
+        {
+            FlightNumber = "LY888",
+            OriginCode = "TLV",
+            DestinationCode = "JFK",
+            DepartureTime = DateTime.UtcNow.AddDays(10),
+            ArrivalTime = DateTime.UtcNow.AddDays(10).AddHours(11),
+            Price = 1000m,
+            Gate = "B1",
+            AircraftType = "Boeing 787",
+            TagIds = new List<int> { 99 }
+        };
+
+        var sut = CreateSut();
+
+        // Act
+        var result = await sut.CreateAsync(request);
+
+        // Assert
+        Assert.Equal(ResultStatus.BadRequest, result.Status);
+        _flights.Verify(r => r.AddAsync(It.IsAny<Flight>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
 }

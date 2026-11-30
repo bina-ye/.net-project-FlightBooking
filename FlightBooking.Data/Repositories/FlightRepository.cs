@@ -43,6 +43,7 @@ public class FlightRepository : IFlightRepository
             .Include(f => f.OriginAirport)
             .Include(f => f.DestinationAirport)
             .Include(f => f.Seats)
+            .Include(f => f.Tags)
             .ToListAsync(ct);
 
         return (items, totalCount);
@@ -98,6 +99,17 @@ public class FlightRepository : IFlightRepository
             flights = flights.Where(f => f.DepartureTime < toExclusive);
         }
 
+        // סינון לפי תגיות — AND: כל תגית מתווספת כתנאי נפרד,
+        // כך שהטיסה חייבת להכיל את כולן. כל תנאי מתורגם ל-EXISTS בטבלת הצומת.
+        if (query.Tags is { Count: > 0 })
+        {
+            foreach (var tag in query.Tags)
+            {
+                var tagName = tag;
+                flights = flights.Where(f => f.Tags.Any(t => t.Name == tagName));
+            }
+        }
+
         // הספירה חייבת לרוץ אחרי הסינון ולפני העימוד
         var totalCount = await flights.CountAsync(ct);
 
@@ -108,6 +120,7 @@ public class FlightRepository : IFlightRepository
             .Include(f => f.OriginAirport)
             .Include(f => f.DestinationAirport)
             .Include(f => f.Seats)
+            .Include(f => f.Tags)
             .ToListAsync(ct);
 
         return (items, totalCount);
@@ -120,6 +133,7 @@ public class FlightRepository : IFlightRepository
             .Include(f => f.OriginAirport)
             .Include(f => f.DestinationAirport)
             .Include(f => f.Seats)
+            .Include(f => f.Tags)
             .FirstOrDefaultAsync(f => f.Id == id, ct);
     }
 
@@ -149,10 +163,55 @@ public class FlightRepository : IFlightRepository
         return _context.Airports.FirstOrDefaultAsync(a => a.Code == normalized, ct);
     }
 
+    public async Task<IReadOnlyList<Airport>> SearchAirportsAsync(
+        string? search, int limit, CancellationToken ct = default)
+    {
+        var query = _context.Airports.AsNoTracking();
+
+        var term = search?.Trim();
+        if (!string.IsNullOrEmpty(term))
+        {
+            // מחפשים גם לפי קוד (באנגלית/ספרות) וגם לפי שם הנמל והעיר (עברית)
+            var upper = term.ToUpperInvariant();
+
+            query = query.Where(a =>
+                a.Code.StartsWith(upper) ||
+                a.City.Contains(term) ||
+                a.Name.Contains(term) ||
+                a.Country.Contains(term));
+        }
+
+        // מיון: קודם לפי קוד IATA — יציב וצפוי ל-autocomplete
+        return await query
+            .OrderBy(a => a.Code)
+            .Take(limit)
+            .ToListAsync(ct);
+    }
+
     public Task<bool> ExistsByNumberAsync(string flightNumber, CancellationToken ct = default)
     {
         var normalized = flightNumber.Trim().ToUpperInvariant();
         return _context.Flights.AnyAsync(f => f.FlightNumber == normalized, ct);
+    }
+
+    public async Task<List<Tag>> GetTagsByIdsAsync(
+        IEnumerable<int> tagIds, CancellationToken ct = default)
+    {
+        var ids = tagIds.Distinct().ToList();
+
+        // tracked — התגיות ייקשרו לטיסה החדשה ויישמרו ביחד איתה
+        return await _context.Tags
+            .Where(t => ids.Contains(t.Id))
+            .ToListAsync(ct);
+    }
+
+    public async Task<List<Tag>> GetAllTagsAsync(CancellationToken ct = default)
+    {
+        // לקריאה בלבד — אין צורך במעקב שינויים
+        return await _context.Tags
+            .AsNoTracking()
+            .OrderBy(t => t.Name)
+            .ToListAsync(ct);
     }
 
     public async Task AddAsync(Flight flight, CancellationToken ct = default)
