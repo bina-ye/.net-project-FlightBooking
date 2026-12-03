@@ -157,7 +157,7 @@ dotnet test
 | GET | `/api/flights/airports` | אנונימי | חיפוש שדות תעופה להשלמה אוטומטית (קוד/שם/עיר) |
 | GET | `/api/flights/tags` | מנהל | כל התגיות — למילוי בורר התגיות בטופס יצירת טיסה |
 | GET | `/api/flights/tags/public` | אנונימי | כל התגיות — לסינון בדף "כל הטיסות" |
-| POST | `/api/flights` | מנהל | יצירת טיסה חדשה (עם 180 מושבים) |
+| POST | `/api/flights` | מנהל | יצירת טיסה חדשה (כולל מפת מושבים מלאה) |
 | POST | `/api/bookings` | מאומת | יצירת הזמנה, מחזיר 201 עם Location |
 | GET | `/api/bookings/{id}` | בעלים או מנהל | פרטי הזמנה |
 | GET | `/api/bookings/my` | מאומת | ההזמנות שלי עם עימוד |
